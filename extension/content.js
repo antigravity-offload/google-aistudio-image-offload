@@ -369,6 +369,8 @@
     const dt = new DataTransfer();
     for (const f of files) dt.items.add(f);
 
+    const beforeImgs = queryAllDeep('img').length;
+
     // Strategy 1: Paste event on prompt input (Angular/AI Studio supports image paste natively)
     inputEl.focus();
     const pasteEvt = new ClipboardEvent('paste', {
@@ -377,20 +379,32 @@
       clipboardData: dt,
     });
     inputEl.dispatchEvent(pasteEvt);
-    await sleep(700);
 
-    // Strategy 2: If a file input exists in the composer, also try assigning files if needed
-    const fileInput = queryAllDeep('input[type="file"]').find((inp) => !inp.disabled);
-    if (fileInput && !document.querySelector('ms-prompt-chunk img, .attachment-preview, .media-chip')) {
-      try {
-        fileInput.files = dt.files;
-        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-        await sleep(700);
-      } catch {
-        // Ignore if browser blocks programmatic file assignment.
+    // Wait up to 2s for paste preview images to appear before falling back to file input
+    let pasted = false;
+    const waitDeadline = Date.now() + 2000;
+    while (Date.now() < waitDeadline) {
+      await sleep(300);
+      if (queryAllDeep('img').length > beforeImgs || document.querySelector('ms-prompt-chunk img, .attachment-preview, .media-chip, [class*="media-preview"], [class*="file-preview"]')) {
+        pasted = true;
+        break;
       }
     }
-    return { ok: true, count: files.length };
+
+    // Strategy 2: Only if paste produced zero new preview images, try input[type="file"]
+    if (!pasted) {
+      const fileInput = queryAllDeep('input[type="file"]').find((inp) => !inp.disabled);
+      if (fileInput) {
+        try {
+          fileInput.files = dt.files;
+          fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+          await sleep(1000);
+        } catch {
+          // Ignore if browser blocks programmatic file assignment.
+        }
+      }
+    }
+    return { ok: true, count: files.length, method: pasted ? 'paste' : 'file_input' };
   }
 
   function findRunButton() {
@@ -620,9 +634,6 @@
         if (!r.ok) warnings.push(`imageSearch: ${r.reason}`);
       }
 
-      // Snapshot existing images BEFORE submitting
-      const beforeSrcs = new Set(findGeneratedImageElements().map((img) => img.currentSrc || img.src));
-
       job.debug = { stage: 'locate_prompt_input' };
       const inputEl = await waitForPromptInput(15000);
       if (!inputEl) {
@@ -632,14 +643,27 @@
       if (Array.isArray(payload.referenceImages) && payload.referenceImages.length > 0) {
         job.debug = { stage: 'attach_reference_images', count: payload.referenceImages.length };
         await attachReferenceImages(inputEl, payload.referenceImages);
+        await sleep(1000);
       }
 
       job.debug = { stage: 'fill_prompt' };
       setNativeInputValue(inputEl, payload.prompt);
-      await sleep(300);
+      await sleep(500);
+
+      // Snapshot existing images AFTER attaching reference images & filling prompt
+      // so uploaded reference previews are never mistaken for generated outputs.
+      const beforeSrcs = new Set(findGeneratedImageElements().map((img) => img.currentSrc || img.src));
 
       job.debug = { stage: 'click_run' };
-      const runBtn = findRunButton();
+      let runBtn = null;
+      const runReadyDeadline = Date.now() + 10000;
+      while (Date.now() < runReadyDeadline) {
+        runBtn = findRunButton();
+        if (runBtn && !runBtn.disabled && runBtn.getAttribute('aria-disabled') !== 'true') {
+          break;
+        }
+        await sleep(300);
+      }
       if (runBtn && !runBtn.disabled && runBtn.getAttribute('aria-disabled') !== 'true') {
         runBtn.click();
       } else {
@@ -650,7 +674,8 @@
 
       // Wait for generation to start & finish
       const timeoutMs = Number(payload.timeoutMs || 180000);
-      const deadline = Date.now() + timeoutMs;
+      const runClickedAt = Date.now();
+      const deadline = runClickedAt + timeoutMs;
       let sawGenerating = false;
       let stableImageChecks = 0;
       let newImages = [];
@@ -676,7 +701,8 @@
           newImageCount: newImages.length,
         };
 
-        if (newImages.length > 0 && !generating) {
+        const waitedLongEnough = sawGenerating || Date.now() - runClickedAt > 2500;
+        if (newImages.length > 0 && !generating && waitedLongEnough) {
           stableImageChecks += 1;
           if (stableImageChecks >= 2) break;
         } else {
