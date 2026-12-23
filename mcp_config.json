@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "aistudio-image-offload-bridge": {
+      "command": "node",
+      "type": "stdio",
+      "args": ["mcp/server.mjs"]
+    }
+  }
+}

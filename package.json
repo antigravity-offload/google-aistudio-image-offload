@@ -1,0 +1,14 @@
+{
+  "name": "aistudio-image-offload",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency Antigravity plugin + Chrome MV3 extension + MCP server to generate images via Google AI Studio Web (Nano Banana 3).",
+  "engines": {
+    "node": ">=22.4.0"
+  },
+  "scripts": {
+    "start": "node mcp/server.mjs",
+    "check": "node scripts/check.mjs"
+  }
+}

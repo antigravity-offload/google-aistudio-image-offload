@@ -1,0 +1,14 @@
+{
+  "name": "aistudio-image-offload",
+  "displayName": "AI Studio Image Offload",
+  "version": "1.0.0",
+  "author": "Ar4shi",
+  "homepage": "https://github.com/Ar4shi/google-aistudio-image-offload",
+  "repository": "https://github.com/Ar4shi/google-aistudio-image-offload",
+  "description": "Zero-dependency Antigravity plugin + Chrome MV3 extension + MCP bridge to generate and edit images via your logged-in Google AI Studio tab (Nano Banana 3 with full Run settings control: Output format, Aspect ratio, Resolution, Background transparency, Thinking level, Tools, and direct disk save).",
+  "suggestedPrompts": [
+    "帮我完成 AI Studio 生图外脑插件的首次配置与连通测试",
+    "用 AI Studio 的 Nano Banana 3 生成一张 2K 透明背景的图标并保存到项目目录",
+    "检查 AI Studio 生图外脑状态与当前页面参数"
+  ]
+}

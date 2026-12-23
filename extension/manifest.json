@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "AI Studio Image Offload Bridge",
+  "version": "1.0.0",
+  "description": "Connects your logged-in Google AI Studio tab (Nano Banana 3) to Antigravity's local MCP server for automated parameter-controlled image generation.",
+  "permissions": ["tabs", "alarms", "storage"],
+  "host_permissions": ["https://aistudio.google.com/*", "http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://aistudio.google.com/*"],
+      "js": ["content.js"],
+      "css": ["island.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
