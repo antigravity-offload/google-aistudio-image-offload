@@ -709,11 +709,12 @@
           stableImageChecks = 0;
         }
 
-        // After generation stops (Stop -> Run), AI Studio may take 2-10s to insert
-        // and finish decoding the rendered image into the DOM. Poll for up to 12s
-        // before concluding no image was returned.
+        // After generation stops (Stop -> Run), Nano Banana 3 can take 15-35s to
+        // finish inserting/decoding the image (or briefly flicker out of "generating"
+        // between thinking and rendering). Poll up to 45s (respecting job deadline)
+        // and exit immediately as soon as the image is ready.
         if (sawGenerating && !generating && newImages.length === 0) {
-          const graceDeadline = Date.now() + 12000;
+          const graceDeadline = Math.min(deadline, Date.now() + 45000);
           while (Date.now() < graceDeadline) {
             await sleep(500);
             if (isGeneratingNow()) {
