@@ -709,17 +709,41 @@
           stableImageChecks = 0;
         }
 
-        // If generation clearly started and stopped with no image after 4s, check for error/text
+        // After generation stops (Stop -> Run), AI Studio may take 2-10s to insert
+        // and finish decoding the rendered image into the DOM. Poll for up to 12s
+        // before concluding no image was returned.
         if (sawGenerating && !generating && newImages.length === 0) {
-          await sleep(1500);
-          const recheck = findGeneratedImageElements().filter((img) => {
-            const src = img.currentSrc || img.src;
-            return src && !beforeSrcs.has(src) && img.complete && (img.naturalWidth || 0) >= 128;
-          });
-          if (recheck.length > 0) {
-            newImages = recheck;
+          const graceDeadline = Date.now() + 12000;
+          while (Date.now() < graceDeadline) {
+            await sleep(500);
+            if (isGeneratingNow()) {
+              // Generation resumed; return to the outer wait loop.
+              break;
+            }
+            const graceCurrent = findGeneratedImageElements();
+            const graceReady = graceCurrent.filter((img) => {
+              const src = img.currentSrc || img.src;
+              return src && !beforeSrcs.has(src) && img.complete && (img.naturalWidth || 0) >= 128;
+            });
+            const graceIncomplete = graceCurrent.filter((img) => {
+              const src = img.currentSrc || img.src;
+              return src && !beforeSrcs.has(src) && (!img.complete || (img.naturalWidth || 0) < 128);
+            });
+            job.debug = {
+              stage: 'grace_waiting_for_image',
+              beforeCount: beforeSrcs.size,
+              currentCount: graceCurrent.length,
+              readyCount: graceReady.length,
+              incompleteCount: graceIncomplete.length,
+            };
+            if (graceReady.length > 0) {
+              newImages = graceReady;
+              break;
+            }
           }
-          break;
+          if (newImages.length > 0 || !isGeneratingNow()) {
+            break;
+          }
         }
       }
 
