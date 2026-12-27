@@ -678,7 +678,6 @@
       const deadline = runClickedAt + timeoutMs;
       let sawGenerating = false;
       let stableImageChecks = 0;
-      let idleNoImageSince = 0;
       let newImages = [];
 
       job.debug = { stage: 'waiting_for_image' };
@@ -687,48 +686,64 @@
         assertNotBlocked();
 
         const generating = isGeneratingNow();
-        if (generating) {
-          sawGenerating = true;
-          idleNoImageSince = 0;
-        }
+        if (generating) sawGenerating = true;
 
         const currentImages = findGeneratedImageElements();
-        const candidateNewImages = currentImages.filter((img) => {
+        newImages = currentImages.filter((img) => {
           const src = img.currentSrc || img.src;
-          return src && !beforeSrcs.has(src);
+          return src && !beforeSrcs.has(src) && img.complete && (img.naturalWidth || 0) >= 128;
         });
-        newImages = candidateNewImages.filter(
-          (img) => img.complete && (img.naturalWidth || 0) >= 128,
-        );
-        const hasPendingImage = candidateNewImages.some((img) => !img.complete);
 
         job.debug = {
           stage: 'waiting_for_image',
           generating,
           sawGenerating,
           newImageCount: newImages.length,
-          hasPendingImage,
         };
 
         const waitedLongEnough = sawGenerating || Date.now() - runClickedAt > 2500;
-        if (newImages.length > 0 && !generating && !hasPendingImage && waitedLongEnough) {
+        if (newImages.length > 0 && !generating && waitedLongEnough) {
           stableImageChecks += 1;
           if (stableImageChecks >= 2) break;
         } else {
           stableImageChecks = 0;
         }
 
-        // After a Thought block or model turn finishes, AI Studio may take
-        // several seconds to mount/decode the generated image blob. Keep
-        // polling for up to 15s (and indefinitely while an <img> is loading).
+        // After generation stops (Stop -> Run), Nano Banana 3 can take 15-35s to
+        // finish inserting/decoding the image (or briefly flicker out of "generating"
+        // between thinking and rendering). Poll up to 45s (respecting job deadline)
+        // and exit immediately as soon as the image is ready.
         if (sawGenerating && !generating && newImages.length === 0) {
-          if (hasPendingImage) {
-            idleNoImageSince = 0;
-          } else {
-            if (!idleNoImageSince) idleNoImageSince = Date.now();
-            if (Date.now() - idleNoImageSince >= 15000) {
+          const graceDeadline = Math.min(deadline, Date.now() + 45000);
+          while (Date.now() < graceDeadline) {
+            await sleep(500);
+            if (isGeneratingNow()) {
+              // Generation resumed; return to the outer wait loop.
               break;
             }
+            const graceCurrent = findGeneratedImageElements();
+            const graceReady = graceCurrent.filter((img) => {
+              const src = img.currentSrc || img.src;
+              return src && !beforeSrcs.has(src) && img.complete && (img.naturalWidth || 0) >= 128;
+            });
+            const graceIncomplete = graceCurrent.filter((img) => {
+              const src = img.currentSrc || img.src;
+              return src && !beforeSrcs.has(src) && (!img.complete || (img.naturalWidth || 0) < 128);
+            });
+            job.debug = {
+              stage: 'grace_waiting_for_image',
+              beforeCount: beforeSrcs.size,
+              currentCount: graceCurrent.length,
+              readyCount: graceReady.length,
+              incompleteCount: graceIncomplete.length,
+            };
+            if (graceReady.length > 0) {
+              newImages = graceReady;
+              break;
+            }
+          }
+          if (newImages.length > 0 || !isGeneratingNow()) {
+            break;
           }
         }
       }
