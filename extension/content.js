@@ -460,7 +460,7 @@
       if (!isCandidateSrc) return false;
       const w = img.naturalWidth || img.width || 0;
       const h = img.naturalHeight || img.height || 0;
-      return w >= 128 && h >= 128;
+      return (w >= 128 && h >= 48) || (w >= 256 && h >= 32);
     });
   }
 
@@ -714,7 +714,7 @@
         // between thinking and rendering). Poll up to 45s (respecting job deadline)
         // and exit immediately as soon as the image is ready.
         if (sawGenerating && !generating && newImages.length === 0) {
-          const graceDeadline = Math.min(deadline, Date.now() + 45000);
+          const graceDeadline = Math.min(deadline, Date.now() + 90000);
           while (Date.now() < graceDeadline) {
             await sleep(500);
             if (isGeneratingNow()) {
