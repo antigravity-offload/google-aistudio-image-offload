@@ -772,8 +772,20 @@
   // ============================================================================
   // In-Page Control Island
   // ============================================================================
+  function shouldShowIsland() {
+    if (/omni|veo|video|agy_role=chat|agy_role=video/i.test(location.href)) {
+      return false;
+    }
+    return true;
+  }
+
   function mountIsland() {
-    if (document.getElementById('agy-aistudio-island')) return;
+    const existing = document.getElementById('agy-aistudio-island');
+    if (!shouldShowIsland()) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing) return;
     const root = document.createElement('div');
     root.id = 'agy-aistudio-island';
     root.innerHTML = `
