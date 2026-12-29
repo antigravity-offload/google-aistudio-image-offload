@@ -773,10 +773,11 @@
   // In-Page Control Island
   // ============================================================================
   function shouldShowIsland() {
-    if (/omni|veo|video|agy_role=chat|agy_role=video/i.test(location.href)) {
-      return false;
-    }
-    return true;
+    const u = location.href;
+    if (/omni|veo|video|agy_role=chat|agy_role=video/i.test(u)) return false;
+    if (/nano-banana|imagen|image|agy_role=image/i.test(u)) return true;
+    const model = getActiveModelText();
+    return Boolean(model && /nano\s*banana|imagen/i.test(model));
   }
 
   function mountIsland() {
