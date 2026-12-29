@@ -20,12 +20,30 @@ function buildNewChatUrl(model) {
 }
 
 async function loadState() {
-  const data = await chrome.storage.local.get(['paused', 'bridgePort']);
+  const data = await chrome.storage.local.get(['paused', 'bridgePort', 'dedicatedTabId']);
   paused = Boolean(data.paused);
+  if (bridgeTabId == null && typeof data.dedicatedTabId === 'number') {
+    bridgeTabId = data.dedicatedTabId;
+  }
   return {
     port: Number(data.bridgePort || DEFAULT_PORT),
     paused,
   };
+}
+
+async function setDedicatedTabId(tabId) {
+  bridgeTabId = tabId ?? null;
+  if (bridgeTabId != null) {
+    await chrome.storage.local.set({ dedicatedTabId: bridgeTabId }).catch(() => {});
+  } else {
+    await chrome.storage.local.remove('dedicatedTabId').catch(() => {});
+  }
+}
+
+function isImageTabUrl(url) {
+  if (!url || !url.startsWith('https://aistudio.google.com')) return false;
+  if (/omni|veo|video|agy_role=chat/i.test(url)) return false;
+  return /nano-banana|imagen|image|agy_role=image/i.test(url);
 }
 
 function getIslandState() {
@@ -218,20 +236,27 @@ async function sendTabMessageWithRetry(tabId, message, retries = 12) {
 
 async function getOrCreateAiStudioTab({ createIfMissing = true, targetUrl = null } = {}) {
   const urlToOpen = targetUrl || buildNewChatUrl(DEFAULT_MODEL);
+  await loadState();
 
   if (bridgeTabId != null) {
     const existing = await chrome.tabs.get(bridgeTabId).catch(() => null);
-    if (existing && existing.url && existing.url.startsWith('https://aistudio.google.com')) {
+    if (
+      existing &&
+      existing.url &&
+      existing.url.startsWith('https://aistudio.google.com') &&
+      !/omni|veo|video|agy_role=chat/i.test(existing.url)
+    ) {
       return existing;
     }
-    bridgeTabId = null;
+    await setDedicatedTabId(null);
   }
 
+  // Only adopt an existing tab that explicitly belongs to image generation; never hijack chat or video tabs.
   const tabs = await chrome.tabs.query({ url: 'https://aistudio.google.com/*' });
-  if (tabs.length > 0) {
-    const chosen = tabs.find((t) => !t.active) || tabs[0];
-    bridgeTabId = chosen.id;
-    return chosen;
+  const imageTab = tabs.find((t) => isImageTabUrl(t.url || ''));
+  if (imageTab) {
+    await setDedicatedTabId(imageTab.id);
+    return imageTab;
   }
 
   if (!createIfMissing) return null;
@@ -260,7 +285,7 @@ async function getOrCreateAiStudioTab({ createIfMissing = true, targetUrl = null
   if (!created?.id) {
     throw new Error('Failed to create background Google AI Studio tab.');
   }
-  bridgeTabId = created.id;
+  await setDedicatedTabId(created.id);
   await waitForTabReady(created.id, 20000);
   return created;
 }
@@ -370,18 +395,36 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.alarms.create(ALARM_NAME, { periodInMinutes: 0.5 });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === bridgeTabId) {
+    setDedicatedTabId(null);
+  }
+});
+
+chrome.alarms.create(ALARM_NAME, { periodInMinutes: 0.5 });
   connectHub();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  chrome.alarms.create(ALARM_NAME, { periodInMinutes: 0.5 });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === bridgeTabId) {
+    setDedicatedTabId(null);
+  }
+});
+
+chrome.alarms.create(ALARM_NAME, { periodInMinutes: 0.5 });
   connectHub();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) {
     connectHub();
+  }
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === bridgeTabId) {
+    setDedicatedTabId(null);
   }
 });
 
